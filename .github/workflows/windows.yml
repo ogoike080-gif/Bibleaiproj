@@ -1,0 +1,29 @@
+name: Build Windows installer
+on: [push, workflow_dispatch]
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          Expand-Archive ChurchAIScriptureProjector*.zip -DestinationPath work
+          cd work/ChurchAIScriptureProjector
+          pip install -r requirements-build.txt
+          python -m pytest -q
+          python tools/download_model.py base.en
+          pyinstaller --noconfirm ChurchProjector.spec
+          $p = Start-Process dist/ChurchAIScriptureProjector/ChurchAIScriptureProjector.exe --selftest -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content "$env:APPDATA/ChurchAIScriptureProjector/selftest.log"; exit 1 }
+          $iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y }
+          & $iscc installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: work/ChurchAIScriptureProjector/installer/*.exe
